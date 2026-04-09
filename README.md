@@ -1,301 +1,219 @@
-# UNIDIG - Automated Reconnaissance Tool
+# Reconductor -- An Automated DNS Reconnaissance Tool
 
-UNIDIG is a modular, automated reconnaissance tool designed for penetration testers and bug bounty hunters. It combines multiple subdomain enumeration and technology detection tools into a single, organized workflow with timestamped output directories for each scan.
+Reconductor is a modular, lightweight DNS reconnaissance framework written in **pure Python**. It performs subdomain enumeration via certificate transparency logs (`crt.sh`) and fast, multi‑threaded DNS brute‑forcing, then merges, filters, resolves IP addresses, and optionally detects web technologies with Wappalyzer.
 
-## Features
-
-- **Multi-tool Integration**: Combines Amass, Subfinder, Assetfinder, crt.sh, and dnscan
-- **Technology Detection**: Integrates Wappalyzer for technology stack identification
-- **Modular Design**: Each tool is implemented as a separate, reusable module
-- **Organized Output**: Automatic timestamped directories for each scan
-- **Flexible Execution**: Run individual tools or complete workflows
-- **Subdomain Merging**: Deduplicates and filters subdomains from multiple sources
-- **IP Resolution**: Resolves discovered subdomains to IP addresses using dnsx
-
-## Installation
-
-### Prerequisites
-
-- **Operating System**: Linux (Kali Linux recommended)
-- **Python**: Version 3.8 or Above
-- **Git**: For cloning repositories
-
-### System Dependencies
-
-Install required system tools:
-
-```bash
-# Install core tools via apt
-sudo apt update
-sudo apt install -y subfinder assetfinder dnsx amass git curl jq python3 python3-pip -y
-
-# Or use the included apt-packages.txt
-cat apt-packages.txt | xargs sudo apt install -y
-```
-
-### Python Dependencies
-
-Create a virtual environment and install Python packages:
-
-```bash
-# Create virtual environment
-python3 -m venv tool-venv
-source tool-venv/bin/activate
-
-# Install Python dependencies
-pip install -r requirements.txt
-
-# Alternative: Install manually
-pip install python-Wappalyzer beautifulsoup4 setuptools requests lxml
-```
+- No system binaries - everything runs on `pip` + Python libraries.  
+- Clean, timestamped output directories with module‑specific subfolders.  
+- Works locally, in a virtual environment, or inside a Docker container.
 
 ---
 
-### Project Setup
+## Features
 
-1. Clone or Download the ZIP file for the UNIDIG project on to your system.
-2. Tool will automatically download dnscan on first use (if git is available)
+- **crt.sh** – passive subdomain gathering from certificate transparency logs.
+- **DNS brute‑force** – multi‑threaded DNS lookups using a wordlist (threading, `dnspython`).
+- **Merge & filter** – deduplicate results and keep only subdomains belonging to the target domain(s).
+- **IP resolution** – resolve A records of all discovered subdomains concurrently.
+- **Wappalyzer** – technology detection on live subdomains (HTTP/HTTPS).
+- **Organised output** – each scan gets a timestamped folder with:
+  - `subdomains.txt` – final, validated subdomain list.
+  - `all_subdomains.txt` – raw merged list before filtering.
+  - `crtsh/`, `bruteforce/`, `resolve/`, `wappalyzer/` subdirectories with tool‑specific output.
+- **Docker support** – ready‑to‑use image, no host dependencies.
 
-## Docker Setup
+---
 
-UNIDIG can be run in a Docker container with all dependencies pre-installed.
+## Installation
 
-### Prerequisites
-
-- Docker: [Install Docker](https://docs.docker.com/get-docker/)
-- Docker Compose (optional): [Install Docker Compose](https://docs.docker.com/compose/install/)
-
-### Quick Start with Docker
-
-**Option 1: Using Makefile (Recommended)**
+### Local (pip + virtual environment)
 
 ```bash
-# Build the Docker image
-make build
+git clone https://github.com/TheLeopard65/reconductor.git
+cd reconductor
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
 
-# Run a scan
-docker run --rm -v $(pwd)/output:/app/output unidig:latest -d example.com -a
+### Docker
 
-# Or use the test command
-make test
+```bash
+make build        # builds reconductor:latest
+make test         # runs a quick test on scanme.nmap.org
+```
 
 ---
 
 ## Usage
 
-### Basic Examples
+Basic syntax:
 
-**Run all modules against a single domain:**
 ```bash
-python3 unidig-main.py -d example.com -a
+python reconductor.py -d <domain> [options]
 ```
 
-**Run specific modules:**
+### Examples
+
+**Full scan (crt.sh + brute‑force + merge):**
 ```bash
-python3 unidig-main.py -d example.com --subfinder --assetfinder --crtsh --wappalyzer --merge --dnscan --resolve-only
+python reconductor.py -d example.com -a
+```
+
+**Full scan with IP resolution and technology detection:**
+```bash
+python reconductor.py -d example.com -a -r --wappalyzer
+```
+
+**Run only specific modules:**
+```bash
+python reconductor.py -d example.com --crtsh --bruteforce --merge
+```
+
+**Use a custom wordlist (instead of the default):**
+```bash
+python reconductor.py -d example.com -w /path/to/wordlist.txt -a
 ```
 
 **Scan multiple domains from a file:**
 ```bash
-python3 unidig-main.py -l domains.txt -a
+python reconductor.py -l domains.txt -a
 ```
 
-**Use custom wordlist:**
+**Merge an existing subdomain list (`-f`) into the results:**
 ```bash
-python3 unidig-main.py -d example.com -w /path/to/wordlist.txt -a
+python reconductor.py -d example.com --merge -f my_subs.txt
 ```
 
-**Merge custom subdomains file:**
-```bash
-python3 unidig-main.py -d example.com -f custom_subs.txt --merge
-```
+---
 
-### Command Line Options
+## Command Line Options
 
-```
-usage: unidig-main.py [-h] [-d DOMAIN] [-l DOMAIN_LIST] [-f USER_FILE] [-w WORDLIST] [-o OUTPUT] [-r] [--amass] [--subfinder] [--assetfinder] [--wappalyzer] [--crtsh] [--dnscan] [--merge] [--resolve-only] [-a]
+| Option | Description |
+|--------|-------------|
+| `-d, --domain` | Single target domain |
+| `-l, --domlist` | File containing one domain per line |
+| `-w, --wordlist` | Custom wordlist path (default: `/usr/share/seclists/...`) |
+| `-f, --userfile` | User‑provided subdomain file to merge |
+| `-r, --resolve` | Resolve subdomains to IP addresses (after merge) |
+| `--wappalyzer` | Run technology detection on merged subdomains |
+| `--crtsh` | Run only the crt.sh module |
+| `--bruteforce` | Run only the DNS brute‑force module |
+| `--merge` | Run only the merge/filter step |
+| `--resolve-only` | Run only IP resolution (requires existing `subdomains.txt`) |
+| `-a, --all` | Run all core modules (crtsh, bruteforce, merge). Add `-r` and/or `--wappalyzer` to include them. |
+| `-h, --help` | Show help |
 
-UNIDIG - Automated Reconnaissance Tool
-
-options:
-  -h, --help            show this help message and exit
-  -d, --domain DOMAIN   Single domain to scan
-  -l, --domain-list DOMAIN_LIST
-                        File containing list of domains
-  -f, --user-file USER_FILE
-                        File with subdomains to merge
-  -w, --wordlist WORDLIST
-                        Custom wordlist path
-  -o, --output OUTPUT   Custom output directory (optional)
-  -r, --resolve         Resolve subdomains to IPs
-  --amass               Run only Amass
-  --subfinder           Run only Subfinder
-  --assetfinder         Run only Assetfinder
-  --wappalyzer          Detect technologies using Wappalyzer
-  --crtsh               Run only crt.sh
-  --dnscan              Run only dnscan
-  --merge               Run only merge & filter
-  --resolve-only        Run only IP resolution
-  -a, --all             Run all modules
-```
-
-## Modules
-
-### Available Modules
-
-| Module | Description | Output File |
-|--------|-------------|-------------|
-| **Amass** | OWASP Amass subdomain enumeration | `amass.txt` |
-| **Subfinder** | Fast subdomain discovery | `subfinder.txt` |
-| **Assetfinder** | Passive subdomain enumeration | `assetfinder.txt` |
-| **crt.sh** | Certificate transparency logs | `crtsh.txt` |
-| **dnscan** | DNS brute-force enumeration | `dnscan.txt`, `dnscan_subdomains.txt` |
-| **Merge** | Deduplicate and filter subdomains | `subdomains.txt`, `all_subdomains.txt` |
-| **Resolve** | DNS resolution to IP addresses | `IP-Addresses.txt` |
-| **Wappalyzer** | Technology stack detection | `wappalyzer.json` |
-
-### Module Execution Flow
-
-When using `-a` (all modules), the execution follows this sequence:
-1. Amass enumeration
-2. Subfinder enumeration
-3. Assetfinder enumeration
-4. crt.sh certificate lookup
-5. dnscan brute-force
-6. Merge and filter subdomains
-7. IP resolution (if `-r` flag is used)
+---
 
 ## Output Structure
 
-Each scan creates a timestamped directory with the following structure:
+Each scan creates a timestamped directory inside `output/`:
 
 ```
 output/
-└── scan_YYYYMMDD_HHMMSS/
-    ├── scan_configuration.txt    # Scan parameters and configuration
-    ├── amass.txt                 # Amass results
-    ├── subfinder.txt             # Subfinder results
-    ├── assetfinder.txt           # Assetfinder results
-    ├── crtsh.txt                 # crt.sh results
-    ├── dnscan.txt                # dnscan verbose output
-    ├── dnscan_subdomains.txt     # dnscan extracted subdomains
-    ├── dnscan_domains.txt        # dnscan input domains
-    ├── all_subdomains.txt        # All subdomains before filtering
-    ├── subdomains.txt            # Filtered and deduplicated subdomains
-    ├── IP-Addresses.txt          # Resolved IP addresses
-    └── wappalyzer.json           # Technology detection results (JSON)
+└── scan_2025-04-10_14-30-22-123456/
+    ├── config.txt                     # scan parameters
+    ├── subdomains.txt                 # ★ main result – valid subdomains
+    ├── all_subdomains.txt             # raw merged list (before filtering)
+    ├── crtsh/
+    │   └── crtsh.txt
+    ├── bruteforce/
+    │   └── bruteforce.txt
+    ├── resolve/
+    │   └── ips.txt                    # subdomain → IP mapping
+    └── wappalyzer/
+        └── wappalyzer.json            # technology detection results
 ```
 
-### Example Output Files
+---
 
-**scan_configuration.txt:**
-```txt
-#=========== UNIDIG RUN CONFIGURATION ===========#
-Scan Start Time   : 2026-01-24 16:51:28
-Working Directory : /home/kali/Task-1
-Output Directory  : /home/kali/Task-1/output/scan_20260124_165128
+## Docker Usage
 
-Targets:
-  - safenatics.com
+A `Makefile` is provided for convenience:
 
-Wordlist File     : /usr/share/seclists/Discovery/DNS/subdomains-top1million-110000.txt
-Subdomains File   : None
-
-Modules Enabled for Scan:
-  - Subfinder
-  - Assetfinder
-  - crt.sh
-  - dnscan
-  - Wappalyzer
-  - Resolve IPs
-...
+```bash
+make build        # build the Docker image
+make test         # run a quick test on scanme.nmap.org
+make shell        # start an interactive shell inside the container
+make clean        # remove output/ directory contents
 ```
 
-## Project Structure
+**Manual Docker run:**
 
-```
-Task-1/
-├── unidig-main.py           # Main orchestrator script
-├── modules/                 # Tool-specific modules
-│   ├── __init__.py
-│   ├── base.py             # Base module with shared utilities
-│   ├── amass.py
-│   ├── subfinder.py
-│   ├── assetfinder.py
-│   ├── crtsh.py
-│   ├── dnscan.py
-│   ├── wappalyzer.py
-│   ├── merge.py
-│   └── resolve.py
-├── dnscan/                  # Auto-downloaded dnscan tool
-├── output/                  # Scan results directory
-├── tool-venv/              # Python virtual environment
-├── requirements.txt         # Python dependencies
-├── apt-packages.txt        # System dependencies
-└── README.md               # This file
+```bash
+docker run --rm -v $(pwd)/output:/app/output reconductor:latest -d example.com -a
 ```
 
-## Tips & Best Practices
+The Docker image includes a bundled wordlist (`/app/wordlist.txt`) and automatically uses it when no `-w` is given.
 
-1. **Start with specific tools**: Use `--subfinder --assetfinder --crtsh` for quick initial recon
-2. **Use custom wordlists**: Provide targeted wordlists with `-w` for better results
-3. **Merge existing data**: Use `-f` to include your existing subdomain lists
-4. **Check configurations**: Review `scan_configuration.txt` after each run
-5. **Automate with scripts**: Create wrapper scripts for common recon workflows
+---
+
+## Requirements
+
+All Python dependencies are listed in `requirements.txt`:
+
+```
+python-Wappalyzer
+beautifulsoup4
+setuptools<81
+dnspython
+requests
+colorama
+pyfiglet
+lxml
+```
+
+Install with:
+
+```bash
+pip install -r requirements.txt
+```
+
+No system packages (like `amass`, `subfinder`, `dnsx`) are required.
+
+---
+
+## Wordlist Notes
+
+- **Default wordlist (local)**: `/usr/share/seclists/Discovery/DNS/subdomains-top1million-20000.txt`. If missing, install `seclists` (`sudo apt install seclists`) or provide a custom wordlist with `-w`.
+- **Docker default**: `/app/wordlist.txt` (bundled inside the image). You can override it with `-w /path/to/your/wordlist.txt` (bind mount the file).
+
+---
 
 ## Troubleshooting
 
-### Common Issues
+| Issue | Solution |
+|-------|----------|
+| `ModuleNotFoundError: No module named 'Wappalyzer'` | Run `pip install python-Wappalyzer` (or `wappalyzer` if you switched). The project currently uses `python-Wappalyzer`. |
+| `pkg_resources` error | Install `setuptools<81` – newer versions may break. The requirements file already pins it. |
+| Wordlist not found | Either install `seclists` (Kali/Ubuntu) or use `-w` to point to an existing wordlist file. |
+| Docker container can't write output | The container runs as user `reconductor` (UID 1000). Ensure the host `output/` directory is writable by your user. |
+| DNS brute‑force is slow | Adjust thread count in `modules/bruteforce.py` (default 50). Be respectful of target DNS servers. |
 
-**"Tool X is not installed!"**
-- Install missing tools using apt: `sudo apt install toolname`
-- Check `apt-packages.txt` for the complete list
-
-**"Git is required to download dnscan"**
-- Install git: `sudo apt install git`
-- Or manually download dnscan to the `dnscan/` directory
-
-**"Wordlist not found"**
-- Default wordlist: `/usr/share/seclists/Discovery/DNS/subdomains-top1million-110000.txt`
-- Install seclists: `sudo apt install seclists`
-- Or specify custom wordlist with `-w`
-
-**"Python-Wappalyzer not installed"**
-- Install: `pip install python-Wappalyzer`
-- Or: `pip install -r requirements.txt`
+---
 
 ## Legal & Ethical Use
 
-*IMPORTANT**: This tool is for authorized security testing and educational purposes only.
+> **Important:** Use Reconductor only on domains you own or have explicit written permission to test.
+> Unauthorised scanning may violate laws or terms of service. The author is not responsible for misuse.
 
-- Only scan domains you own or have explicit permission to test
-- Respect rate limits and terms of service of target services
-- Comply with all applicable laws and regulations
-- The developers are not responsible for misuse of this tool
+---
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT License – see [LICENSE](LICENSE) file.
+
+---
 
 ## Acknowledgments
 
-- **OWASP Amass**: https://github.com/OWASP/Amass
-- **Subfinder**: https://github.com/projectdiscovery/subfinder
-- **Assetfinder**: https://github.com/tomnomnom/assetfinder
-- **dnscan**: https://github.com/rbsec/dnscan
-- **Wappalyzer**: https://github.com/AliasIO/wappalyzer
-- **Seclists**: https://github.com/danielmiessler/SecLists
-
-## Contributing
-
-Contributions are welcome! Please:
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Submit a pull request
+- `crt.sh` for certificate transparency data.
+- `dnspython` for DNS resolution.
+- `python-Wappalyzer` for technology fingerprinting.
+- `SecLists` for wordlists.
 
 ---
 
-**Original Credits to [MON3M-RT](https://github.com/UniShotProject)** - Happy Hunting! 🎯
+**Happy hunting – stay legal, stay ethical.** 🐆
 
----
+--- 
