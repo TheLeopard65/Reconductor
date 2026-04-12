@@ -1,107 +1,149 @@
-# Reconductor -- An Automated DNS Reconnaissance Tool
+# Reconductor - Automated DNS Reconnaissance Framework
 
-Reconductor is a modular, lightweight DNS reconnaissance framework written in **pure Python**. It performs subdomain enumeration via certificate transparency logs (`crt.sh`) and fast, multi‑threaded DNS brute‑forcing, then merges, filters, resolves IP addresses, and optionally detects web technologies with Wappalyzer.
+Reconductor is a modular, automated reconnaissance tool designed to streamline the information‑gathering phase of penetration testing and bug bounty engagements. It integrates multiple OSINT sources and active discovery utilities to perform:
 
-- No system binaries - everything runs on `pip` + Python libraries.  
-- Clean, timestamped output directories with module‑specific subfolders.  
-- Works locally, in a virtual environment, or inside a Docker container.
+- Passive subdomain enumeration (crt.sh, Amass, Subfinder, Assetfinder)
+- Active DNS brute‑forcing (dnscan or Python fallback)
+- IP resolution (dnsx or Python fallback)
+- Technology stack detection (Wappalyzer)
+
+The tool produces well‑structured, timestamped outputs, reduces manual effort, and respects ethical guidelines.
 
 ---
 
 ## Features
 
-- **crt.sh** – passive subdomain gathering from certificate transparency logs.
-- **DNS brute‑force** – multi‑threaded DNS lookups using a wordlist (threading, `dnspython`).
-- **Merge & filter** – deduplicate results and keep only subdomains belonging to the target domain(s).
-- **IP resolution** – resolve A records of all discovered subdomains concurrently.
-- **Wappalyzer** – technology detection on live subdomains (HTTP/HTTPS).
-- **Organised output** – each scan gets a timestamped folder with:
-  - `subdomains.txt` – final, validated subdomain list.
-  - `all_subdomains.txt` – raw merged list before filtering.
-  - `crtsh/`, `bruteforce/`, `resolve/`, `wappalyzer/` subdirectories with tool‑specific output.
-- **Docker support** – ready‑to‑use image, no host dependencies.
+- **Passive Enumeration**
+  - **crt.sh** - certificate transparency logs
+  - **Amass** (OWASP) - extensive passive sources
+  - **Subfinder** - fast, configurable passive discovery
+  - **Assetfinder** - simple and effective
+- **Active Brute‑forcing**
+  - Uses **dnscan** if available, else falls back to multi‑threaded Python resolver
+- **Merge & Filter**
+  - Automatically deduplicates results and validates subdomains against target(s)
+- **IP Resolution**
+  - **dnsx** (preferred) or Python `dnspython` resolver
+- **Technology Detection**
+  - **Wappalyzer** integration (HTTP/HTTPS)
+- **Auto‑Merge**
+  - No need to manually specify `--merge` before resolve or wappalyzer - it runs automatically when required.
+- **Timestamped Output**
+  - Each scan creates `output/scan_YYYYMMDD_HHMMSS/` with module‑specific subdirectories.
+- **Docker Ready**
+  - All external tools are pre‑installed in the container image.
 
 ---
 
 ## Installation
 
-### Local (pip + virtual environment)
+### Option 1: Local (Kali / Debian / Ubuntu)
 
+#### 1. Clone the repository
 ```bash
 git clone https://github.com/TheLeopard65/reconductor.git
 cd reconductor
+```
+
+#### 2. Set up a Python virtual environment
+```bash
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Docker
+#### 3. Install external tools (optional but recommended)
+If you want to use Amass, Subfinder, Assetfinder, dnsx, and dnscan, install them manually or use the provided setup script:
 
 ```bash
-make build        # builds reconductor:latest
-make test         # runs a quick test on scanme.nmap.org
+# Install Go (required for most tools)
+sudo apt install golang -y
+export PATH=$PATH:$HOME/go/bin
+
+# Install each tool
+go install -v github.com/owasp-amass/amass/v4/...@master
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+go install -v github.com/tomnomnom/assetfinder@latest
+go install -v github.com/projectdiscovery/dnsx/cmd/dnsx@latest
+
+# Install dnscan
+git clone https://github.com/rbsec/dnscan.git /opt/dnscan
+pip install -r /opt/dnscan/requirements.txt
+sudo ln -s /opt/dnscan/dnscan.py /usr/local/bin/dnscan
 ```
+
+> **First‑run setup for Amass:**  
+> Amass downloads large geolocation data files (~800 MB) on its first execution. To avoid delays during actual scans, run a dummy command once:
+> ```bash
+> amass enum -passive -d example.invalid -o /dev/null
+> ```
+
+### Option 2: Docker (everything included)
+
+```bash
+make build        # Build the reconductor:latest image
+make test         # Quick test on scanme.nmap.org
+```
+
+The Docker image includes **all** external tools pre‑installed and pre‑configured.
 
 ---
 
-## Usage
+## 🚀 Usage
 
-Basic syntax:
-
+### Basic Syntax
 ```bash
 python reconductor.py -d <domain> [options]
 ```
 
 ### Examples
 
-**Full scan (crt.sh + brute‑force + merge):**
+**Run all passive enumeration tools + auto‑merge + resolve + wappalyzer**
 ```bash
-python reconductor.py -d example.com -a
+python reconductor.py -d example.com -a --amass --subfinder --assetfinder -r --wappalyzer
 ```
 
-**Full scan with IP resolution and technology detection:**
+**Only passive enumeration (crt.sh + Amass + Subfinder)**
 ```bash
-python reconductor.py -d example.com -a -r --wappalyzer
+python reconductor.py -d example.com --crtsh --amass --subfinder
 ```
 
-**Run only specific modules:**
+**Active brute‑force with custom wordlist**
 ```bash
-python reconductor.py -d example.com --crtsh --bruteforce --merge
+python reconductor.py -d example.com --bruteforce -w /path/to/wordlist.txt
 ```
 
-**Use a custom wordlist (instead of the default):**
+**Scan multiple domains from a file**
 ```bash
-python reconductor.py -d example.com -w /path/to/wordlist.txt -a
+python reconductor.py -l domains.txt -a --amass --subfinder
 ```
 
-**Scan multiple domains from a file:**
+**Merge an external subdomain list and then resolve**
 ```bash
-python reconductor.py -l domains.txt -a
+python reconductor.py -d example.com -f my_subs.txt -r
 ```
 
-**Merge an existing subdomain list (`-f`) into the results:**
-```bash
-python reconductor.py -d example.com --merge -f my_subs.txt
-```
-
----
-
-## Command Line Options
+### Command Line Options
 
 | Option | Description |
 |--------|-------------|
 | `-d, --domain` | Single target domain |
 | `-l, --domlist` | File containing one domain per line |
-| `-w, --wordlist` | Custom wordlist path (default: `/usr/share/seclists/...`) |
+| `-w, --wordlist` | Custom wordlist for brute‑forcing |
 | `-f, --userfile` | User‑provided subdomain file to merge |
-| `-r, --resolve` | Resolve subdomains to IP addresses (after merge) |
+| `-r, --resolve` | Perform IP resolution (dnsx or fallback) |
 | `--wappalyzer` | Run technology detection on merged subdomains |
-| `--crtsh` | Run only the crt.sh module |
-| `--bruteforce` | Run only the DNS brute‑force module |
-| `--merge` | Run only the merge/filter step |
+| `--amass` | Enable Amass passive enumeration |
+| `--subfinder` | Enable Subfinder passive enumeration |
+| `--assetfinder` | Enable Assetfinder passive enumeration |
+| `--crtsh` | Run only crt.sh module |
+| `--bruteforce` | Run only DNS brute‑force module |
+| `--merge` | Run only merge/filter step |
 | `--resolve-only` | Run only IP resolution (requires existing `subdomains.txt`) |
-| `-a, --all` | Run all core modules (crtsh, bruteforce, merge). Add `-r` and/or `--wappalyzer` to include them. |
-| `-h, --help` | Show help |
+| `-a, --all` | Run full workflow: passive (crt.sh) + brute‑force + merge. Add tool‑specific flags to extend. |
+| `-h, --help` | Show help message |
+
+> **Note:** The `--all` flag runs crt.sh, brute‑force, and merge by default. To include Amass, Subfinder, or Assetfinder, you must explicitly add their flags.
 
 ---
 
@@ -111,47 +153,51 @@ Each scan creates a timestamped directory inside `output/`:
 
 ```
 output/
-└── scan_2025-04-10_14-30-22-123456/
-    ├── config.txt                     # scan parameters
-    ├── subdomains.txt                 # ★ main result – valid subdomains
-    ├── all_subdomains.txt             # raw merged list (before filtering)
+└── scan_2026-04-12_13-51-38-639890/
+    ├── config.txt                     # Scan parameters
+    ├── subdomains.txt                 # Final valid subdomains
+    ├── all_subdomains.txt             # Raw merged list (before filtering)
     ├── crtsh/
     │   └── crtsh.txt
+    ├── amass/
+    │   └── amass.txt
+    ├── subfinder/
+    │   └── subfinder.txt
+    ├── assetfinder/
+    │   └── assetfinder.txt
     ├── bruteforce/
     │   └── bruteforce.txt
     ├── resolve/
-    │   └── ips.txt                    # subdomain → IP mapping
+    │   └── ips.txt                    # subdomain -> IP mapping
     └── wappalyzer/
-        └── wappalyzer.json            # technology detection results
+        └── wappalyzer.json            # Technology detection results
 ```
 
 ---
 
 ## Docker Usage
 
-A `Makefile` is provided for convenience:
+The `Makefile` simplifies Docker operations:
 
 ```bash
-make build        # build the Docker image
-make test         # run a quick test on scanme.nmap.org
-make shell        # start an interactive shell inside the container
-make clean        # remove output/ directory contents
+make build        # Build the image
+make test         # Run a quick test on scanme.nmap.org
+make shell        # Get an interactive shell inside the container
+make clean        # Remove output/ directory contents
 ```
 
 **Manual Docker run:**
-
 ```bash
-docker run --rm -v $(pwd)/output:/app/output reconductor:latest -d example.com -a
+docker run --rm -v $(pwd)/output:/app/output reconductor:latest -d example.com -a --amass -r
 ```
 
-The Docker image includes a bundled wordlist (`/app/wordlist.txt`) and automatically uses it when no `-w` is given.
+The container runs as a non‑root user (`reconductor`) and uses the bundled wordlist at `/app/wordlist.txt`.
 
 ---
 
 ## Requirements
 
-All Python dependencies are listed in `requirements.txt`:
-
+### Python Dependencies (`requirements.txt`)
 ```
 python-Wappalyzer
 beautifulsoup4
@@ -163,20 +209,14 @@ pyfiglet
 lxml
 ```
 
-Install with:
+### External Tools (optional for local install)
+- **Amass** (go install)
+- **Subfinder** (go install)
+- **Assetfinder** (go install)
+- **dnsx** (go install)
+- **dnscan** (git clone + pip)
 
-```bash
-pip install -r requirements.txt
-```
-
-No system packages (like `amass`, `subfinder`, `dnsx`) are required.
-
----
-
-## Wordlist Notes
-
-- **Default wordlist (local)**: `/usr/share/seclists/Discovery/DNS/subdomains-top1million-20000.txt`. If missing, install `seclists` (`sudo apt install seclists`) or provide a custom wordlist with `-w`.
-- **Docker default**: `/app/wordlist.txt` (bundled inside the image). You can override it with `-w /path/to/your/wordlist.txt` (bind mount the file).
+If any external tool is missing, Reconductor will fall back to Python‑based implementations (slower but functional).
 
 ---
 
@@ -184,36 +224,44 @@ No system packages (like `amass`, `subfinder`, `dnsx`) are required.
 
 | Issue | Solution |
 |-------|----------|
-| `ModuleNotFoundError: No module named 'Wappalyzer'` | Run `pip install python-Wappalyzer` (or `wappalyzer` if you switched). The project currently uses `python-Wappalyzer`. |
-| `pkg_resources` error | Install `setuptools<81` – newer versions may break. The requirements file already pins it. |
-| Wordlist not found | Either install `seclists` (Kali/Ubuntu) or use `-w` to point to an existing wordlist file. |
-| Docker container can't write output | The container runs as user `reconductor` (UID 1000). Ensure the host `output/` directory is writable by your user. |
-| DNS brute‑force is slow | Adjust thread count in `modules/bruteforce.py` (default 50). Be respectful of target DNS servers. |
+| `Amass failed with exit status 123` | First‑run data download was interrupted. Run the dummy command once: `amass enum -passive -d example.invalid -o /dev/null`. |
+| `ModuleNotFoundError: No module named 'Wappalyzer'` | Install `python-Wappalyzer` (already in requirements). |
+| `pkg_resources` error | Ensure `setuptools<81` is installed (pinned in requirements). |
+| Wordlist not found | Provide a custom wordlist with `-w` or install `seclists` (`sudo apt install seclists`). |
+| Docker container can't write output | The container runs as UID 1000. Ensure the host `output/` directory is writable by your user. |
+| Subfinder/Amass not found in PATH | Install them (see Installation section) or run inside Docker. |
 
 ---
 
 ## Legal & Ethical Use
 
-> **Important:** Use Reconductor only on domains you own or have explicit written permission to test.
-> Unauthorised scanning may violate laws or terms of service. The author is not responsible for misuse.
+> **Important:** Reconductor is intended for **authorised security assessments only**.  
+> Do not scan any domain without explicit written permission.  
+> The developer and ITSOLERA Pvt. Ltd. are not liable for any misuse of this tool.
+
+All activities must comply with applicable laws and ethical cybersecurity guidelines.
 
 ---
 
 ## License
 
-MIT License – see [LICENSE](LICENSE) file.
+MIT License - see [LICENSE](LICENSE) file.
 
 ---
 
 ## Acknowledgments
 
-- `crt.sh` for certificate transparency data.
-- `dnspython` for DNS resolution.
-- `python-Wappalyzer` for technology fingerprinting.
-- `SecLists` for wordlists.
+- [OWASP Amass](https://github.com/OWASP/Amass)
+- [ProjectDiscovery Subfinder](https://github.com/projectdiscovery/subfinder)
+- [Tom Hudson - Assetfinder](https://github.com/tomnomnom/assetfinder)
+- [ProjectDiscovery dnsx](https://github.com/projectdiscovery/dnsx)
+- [dnscan](https://github.com/rbsec/dnscan)
+- [crt.sh](https://crt.sh)
+- [Wappalyzer](https://www.wappalyzer.com)
+- [SecLists](https://github.com/danielmiessler/SecLists)
 
 ---
 
-**Happy hunting – stay legal, stay ethical.** 🐆
+**Happy hunting - stay legal, stay ethical.**
 
---- 
+---

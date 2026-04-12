@@ -27,13 +27,15 @@ class BaseModule:
         # Create subdirectories for each module
         self.subdirs = {
             'crtsh': self.output_dir / 'crtsh',
+            'amass': self.output_dir / 'amass',
+            'subfinder': self.output_dir / 'subfinder',
+            'assetfinder': self.output_dir / 'assetfinder',
             'bruteforce': self.output_dir / 'bruteforce',
             'resolve': self.output_dir / 'resolve',
             'wappalyzer': self.output_dir / 'wappalyzer',
         }
 
-        for d in self.subdirs.values():
-            d.mkdir(parents=True, exist_ok=True)
+        for d in self.subdirs.values(): d.mkdir(parents=True, exist_ok=True)
 
     def get_output_path(self, filename, module=None):
         """Return path inside module subdir if module given, else in root output_dir."""
